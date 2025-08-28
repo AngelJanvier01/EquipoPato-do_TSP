@@ -1,0 +1,383 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Calendario Daily  — Repo Pato</title>
+
+<style>
+  :root { --bg:#0f172a; --card:#111827; --ink:#e5e7eb; --muted:#9ca3af; --accent:#22c55e; --warn:#ef4444; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,Helvetica,Arial; background:var(--bg); color:var(--ink);}
+  header{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #1f2937;position:sticky;top:0;background:linear-gradient(180deg,#0f172a 0%,rgba(15,23,42,.9) 100%);backdrop-filter:blur(6px)}
+  header .controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  select,input,button,textarea{background:#0b1220;color:var(--ink);border:1px solid #1f2937;border-radius:10px;padding:8px 10px;font-size:14px}
+  button{cursor:pointer}
+  button.primary{background:#14532d;border-color:#14532d}
+  button.danger{background:#3f1212;border-color:#7f1d1d}
+  main{padding:20px}
+  .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:10px}
+  .dow{font-weight:600;text-transform:uppercase;font-size:12px;color:var(--muted);text-align:center;margin-bottom:8px}
+  .card{background:var(--card);border:1px solid #1f2937;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:170px}
+  .card .top{display:flex;justify-content:space-between;align-items:center}
+  .card .day{font-size:18px;font-weight:700}
+  .badge{font-size:11px;padding:2px 6px;border-radius:999px;border:1px solid #374151;color:var(--muted)}
+  .ok{color:#22c55e;border-color:#14532d}
+  .warn{color:#f87171;border-color:#7f1d1d}
+  textarea{width:100%;min-height:48px;resize:vertical}
+  .small{font-size:12px;color:var(--muted)}
+  footer{padding:14px 20px;border-top:1px solid #1f2937;color:var(--muted)}
+  .legend{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .spacer{flex:1}
+</style>
+
+</head>
+<body>
+
+<header>
+  <div class="controls">
+    <button id="prev">◀</button>
+    <input id="month" type="month"/>
+    <button id="next">▶</button>
+    <button id="exportJson" class="primary">Exportar JSON</button>
+    <label><input type="file" id="importJson" hidden accept=".json"><button id="importBtn">Importar JSON</button></label>
+    <button id="exportMd">Exportar Markdown</button>
+    <button id="clearMonth" class="danger">Limpiar mes</button>
+  </div>
+
+  <div class="legend">
+    <span class="badge">Daily</span>
+    <span class="badge ok">Hecha</span>
+    <span class="badge warn">Bloqueos</span>
+  </div>
+
+</header>
+
+<main>
+
+  <div class="grid" id="dows"></div>
+  <div class="grid" id="days"></div>
+
+</main>
+
+<footer>
+
+  <div class="small">Este archivo es autónomo. Los cambios se guardan en <strong>localStorage</strong>. Para compartir en el repo, usa <strong>Exportar JSON</strong> y compromételo (commit) junto a este HTML. Después, cualquier persona puede <strong>Importar JSON</strong> para ver el estado del mes.</div>
+
+</footer>
+
+<script>
+
+const dowsEl = document.getElementById('dows');
+const daysEl = document.getElementById('days');
+const monthEl = document.getElementById('month');
+
+const state = {
+
+  data: {}
+
+};
+
+function pad(n){ return String(n).padStart(2,'0'); }
+
+function keyFor(date){
+
+  return date.toISOString().slice(0,7);
+
+}
+
+function loadLocal(ym){
+
+  try{
+
+    const raw = localStorage.getItem('dailyCalendar');
+
+    if(raw){
+
+      const parsed = JSON.parse(raw);
+      state.data = parsed;
+
+    }
+  }catch(e){ console.error(e); }
+
+  if(!(ym in state.data)) state.data[ym] = {};
+
+}
+
+function saveLocal(){
+
+  localStorage.setItem('dailyCalendar', JSON.stringify(state.data));
+
+}
+
+function renderDows(){
+
+  dowsEl.innerHTML = '';
+  const names = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+
+  names.forEach(n=>{
+
+    const div = document.createElement('div');
+    div.className = 'dow';
+    div.textContent = n;
+    dowsEl.appendChild(div);
+
+  });
+
+}
+
+function startOfMonth(year, month0){
+
+  const d = new Date(Date.UTC(year, month0, 1));
+  let dow = d.getUTCDay(); // 0 dom..6 sab
+  // We want grid starting Monday
+  dow = (dow === 0) ? 7 : dow; // make Sunday 7
+  return {date:d, dow};
+
+}
+
+function daysInMonth(year, month0){
+
+  return new Date(Date.UTC(year, month0+1, 0)).getUTCDate();
+
+}
+
+function dayCard(ym, day){
+
+  const obj = (state.data[ym][day] || {done:false, asistentes:'', notas:'', bloqueos:''});
+  const hasBlockers = obj.bloqueos && obj.bloqueos.trim().length > 0;
+  const isDone = !!obj.done;
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  const top = document.createElement('div');
+  top.className = 'top';
+  const dayEl = document.createElement('div');
+  dayEl.className = 'day';
+  dayEl.textContent = day;
+  const status = document.createElement('div');
+  status.className = 'badge ' + (hasBlockers ? 'warn' : (isDone ? 'ok' : ''));
+  status.textContent = hasBlockers ? 'Bloqueos' : (isDone ? 'Hecha' : 'Daily');
+  top.appendChild(dayEl);
+  top.appendChild(status);
+
+  const doneWrap = document.createElement('label');
+  doneWrap.className = 'small';
+  const done = document.createElement('input');
+  done.type = 'checkbox';
+  done.checked = isDone;
+
+  done.addEventListener('change', () => {
+
+    ensureDay(ym, day);
+    state.data[ym][day].done = done.checked;
+    saveLocal();
+    renderMonth(ym);
+
+  });
+
+  doneWrap.appendChild(done);
+  doneWrap.append(' Daily hecha');
+
+  const asistentes = document.createElement('input');
+  asistentes.placeholder = 'Asistentes (coma separada p. ej. Ana, Luis, Pepe)';
+  asistentes.value = obj.asistentes || '';
+
+  asistentes.addEventListener('input', ()=>{
+
+    ensureDay(ym, day);
+    state.data[ym][day].asistentes = asistentes.value;
+    saveLocal();
+
+  });
+
+  const notas = document.createElement('textarea');
+  notas.placeholder = 'Notas (qué se hizo, qué sigue)';
+  notas.value = obj.notas || '';
+
+  notas.addEventListener('input', ()=>{
+    
+    ensureDay(ym, day);
+    state.data[ym][day].notas = notas.value;
+    saveLocal();
+
+  });
+
+  const bloqueos = document.createElement('textarea');
+  bloqueos.placeholder = 'Bloqueos';
+  bloqueos.value = obj.bloqueos || '';
+
+  bloqueos.addEventListener('input', ()=>{
+
+    ensureDay(ym, day);
+    state.data[ym][day].bloqueos = bloqueos.value;
+    saveLocal();
+    renderMonth(ym);
+
+  });
+
+  card.appendChild(top);
+  card.appendChild(doneWrap);
+  card.appendChild(asistentes);
+  card.appendChild(notas);
+  card.appendChild(bloqueos);
+  return card;
+
+}
+
+function ensureDay(ym, day){
+
+  if(!(ym in state.data)) state.data[ym] = {};
+  if(!(day in state.data[ym])) state.data[ym][day] = {done:false, asistentes:'', notas:'', bloqueos:''};
+
+}
+
+function renderMonth(ym){
+
+  daysEl.innerHTML = '';
+  const [y,m] = ym.split('-').map(Number);
+  const year = y;
+  const month0 = m-1;
+  const start = startOfMonth(year, month0);
+  const total = daysInMonth(year, month0);
+
+  
+  for(let i=1;i<start.dow;i++){
+
+    const blank = document.createElement('div');
+    daysEl.appendChild(blank);
+
+  }
+
+  for(let d=1; d<=total; d++){
+
+    daysEl.appendChild(dayCard(ym, String(d)));
+
+  }
+
+}
+
+function setMonth(date){
+  
+  const ym = date.toISOString().slice(0,7);
+  monthEl.value = ym;
+  loadLocal(ym);
+  renderDows();
+  renderMonth(ym);
+
+}
+
+function shiftMonth(dir){
+
+  const [y,m] = monthEl.value.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m-1+dir, 1));
+  setMonth(date);
+
+}
+
+document.getElementById('prev').addEventListener('click', ()=> shiftMonth(-1));
+document.getElementById('next').addEventListener('click', ()=> shiftMonth(1));
+monthEl.addEventListener('change', ()=> setMonth(new Date(monthEl.value+'-01T00:00:00Z')));
+
+document.getElementById('exportJson').addEventListener('click', ()=>{
+
+  const ym = monthEl.value;
+  const payload = {[ym]: state.data[ym] || {}};
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `daily-${ym}.json`;
+  a.click();
+
+});
+
+document.getElementById('importBtn').addEventListener('click', ()=>{
+
+  document.getElementById('importJson').click();
+
+});
+
+document.getElementById('importJson').addEventListener('change', (e)=>{
+
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+
+  reader.onload = ()=>{
+
+    try{
+
+      const obj = JSON.parse(reader.result);
+      const ym = Object.keys(obj)[0];
+      if(!ym){ alert('JSON inválido'); return; }
+      state.data[ym] = obj[ym];
+      saveLocal();
+      monthEl.value = ym;
+      renderDows();
+      renderMonth(ym);
+
+    }catch(err){ alert('No pude leer el JSON'); console.error(err); }
+
+  };
+
+  reader.readAsText(file);
+
+});
+
+document.getElementById('clearMonth').addEventListener('click', ()=>{
+
+  const ym = monthEl.value;
+
+  if(confirm('¿Limpiar todo este mes?')){
+
+    state.data[ym] = {};
+    saveLocal();
+    renderMonth(ym);
+
+  }
+
+});
+
+document.getElementById('exportMd').addEventListener('click', ()=>{
+
+  const ym = monthEl.value;
+  const days = state.data[ym] || {};
+  const lines = [];
+  lines.push(`# Daily Standup — ${ym}`);
+  lines.push('');
+  const keys = Object.keys(days).sort((a,b)=>Number(a)-Number(b));
+
+  keys.forEach(k=>{
+
+    const d = days[k];
+    const status = d.done ? '✅' : '⬜';
+    const hasBlock = d.bloqueos && d.bloqueos.trim() !== '' ? '🚧' : '';
+    lines.push(`## ${ym}-${pad(k)} ${status} ${hasBlock}`);
+    if(d.asistentes && d.asistentes.trim() !== '') lines.push(`**Asistentes:** ${d.asistentes.trim()}`);
+    if(d.notas && d.notas.trim() !== ''){ lines.push('**Notas:**'); lines.push(d.notas.trim()); }
+    if(d.bloqueos && d.bloqueos.trim() !== ''){ lines.push('**Bloqueos:**'); lines.push(d.bloqueos.trim()); }
+    lines.push('');
+
+  });
+
+  if(keys.length === 0){
+
+    lines.push('_Sin registros todavía_');
+    
+  }
+
+  const blob = new Blob([lines.join('\n')], {type:'text/markdown'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `daily-${ym}.md`;
+  a.click();
+
+});
+
+
+const now = new Date();
+setMonth(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
+</script>
+</body>
+</html>
